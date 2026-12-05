@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  package-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang lld python3 zip
+
+      - name: Download ps5-payload-dev SDK
+        run: |
+          SDK_URL=$(curl -fsSL https://api.github.com/repos/ps5-payload-dev/sdk/releases/latest \
+            | python3 -c 'import json,sys; d=json.load(sys.stdin); print(next(a["browser_download_url"] for a in d["assets"] if a["name"].endswith(".zip")))')
+          curl -fsSL "$SDK_URL" -o /tmp/ps5-payload-sdk.zip
+          unzip -q /tmp/ps5-payload-sdk.zip -d /tmp/sdk
+          SDK_DIR=$(find /tmp/sdk -maxdepth 2 -type d -name "ps5-payload-sdk" | head -n 1)
+          echo "PS5_PAYLOAD_SDK=$SDK_DIR" >> "$GITHUB_ENV"
+
+      - name: Build, test, audit, and package release
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          make release VERSION="$TAG_VER" PS5_PAYLOAD_SDK="$PS5_PAYLOAD_SDK"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            dist/ModestDresser-*-ps5.zip
+            build/ModestDresser.elf
+          generate_release_notes: true
