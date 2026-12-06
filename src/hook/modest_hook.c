@@ -7,7 +7,7 @@
  *      original outfits for instant revert when toggled OFF).
  *   2. Optional modest presets for Lucia (guard mode or full-coverage mode).
  *   3. On-demand mature content guard (thread-safe CAnimSceneManager + scripted
- *      animation scan with HUD/PS5 alerts and L3 + Up skip/blackout+mute/clear).
+ *      animation scan with HUD/PS5 alerts and R3 + Left skip/blackout+mute/clear).
  *   4. Configurable Jason & Lucia romance animation skip (R3 + Down cycles
  *      Prompt -> Auto-Skip -> OFF).
  */
@@ -62,7 +62,7 @@ ModestCtrl g_ctrl = {
     .restored_ok = 0u,
     .snap_count = 0u,
     .abi_version = MODEST_ABI_VERSION,
-    .reserved0 = 0u,
+    .audio_mute_mode = AUDIO_MUTE_DIALOGUE,
     .reserved1 = 0u,
     .last_toast_id = TOAST_NONE,
     .content_filter_en = 1u,
@@ -389,29 +389,57 @@ static bool start_restore_snap(uint32_t snap_idx) {
         return false;
     }
 
-    /* 1. Remove replacement items added by ModestDresser */
+    /* 1. Verify at least one original item is still loaded in the wardrobe registry.
+     * GTA VI dynamically streams out unused NPC wardrobe definitions after a ped
+     * has been dressed for a while; if all rem[] defs were unloaded, abort cleanly
+     * instead of stripping the current outfit and falling back to rep_top[0]/rep_bot[0]. */
+    uint32_t loaded_rems = 0u;
+    for (uint32_t i = 0; i < s->rem_n; ++i) {
+        if (s->rem[i].item_hash && lookup(GAME_WARDROBE_REGISTRY, s->rem[i].item_hash) != 0u) {
+            loaded_rems++;
+        }
+    }
+    if (s->rem_n > 0u && loaded_rems == 0u) {
+        nat1(NATIVE_FREE_APPEARANCE, handle);
+        s->active = 0u;
+        g_ctrl.snap_count = modest_snap_recount(g_snaps, MODEST_SNAP_MAX);
+        return false;
+    }
+
+    /* 2. Remove replacement items added by ModestDresser */
     for (uint32_t i = 0; i < s->add_n; ++i) {
         if (s->add[i].item_hash) {
             (void)nat2(NATIVE_REM_WARDROBE_ITEM, handle, (uint64_t)s->add[i].item_hash);
         }
     }
 
-    /* 2. Batch re-add original items */
+    /* 3. Batch re-add original items */
+    uint32_t added_rems = 0u;
     for (uint32_t i = 0; i < s->rem_n; ++i) {
         uint32_t ih = s->rem[i].item_hash;
         uint32_t vh = s->rem[i].var_hash ? s->rem[i].var_hash : GAME_BASE_VARIANT;
         if (!ih) continue;
         uint64_t ok = nat2(NATIVE_ADD_WARDROBE_ITEM, handle, (uint64_t)ih | ((uint64_t)vh << 32));
         if (!(ok & 1u) && vh != GAME_BASE_VARIANT) {
-            (void)nat2(NATIVE_ADD_WARDROBE_ITEM, handle, (uint64_t)ih | GAME_BASE_VARIANT_HI);
+            ok = nat2(NATIVE_ADD_WARDROBE_ITEM, handle, (uint64_t)ih | GAME_BASE_VARIANT_HI);
         }
+        if (ok & 1u) added_rems++;
     }
 
-    /* 3. Per-item fallback if batch did not validate */
+    /* If none of the original items could be re-added, leave the ped's current outfit intact */
+    if (s->rem_n > 0u && added_rems == 0u) {
+        nat1(NATIVE_FREE_APPEARANCE, handle);
+        s->active = 0u;
+        g_ctrl.snap_count = modest_snap_recount(g_snaps, MODEST_SNAP_MAX);
+        return false;
+    }
+
+    /* 4. Per-item fallback if batch did not validate */
     if (!slot_validate_locked(slot) || !slot_preserves_head(slot, orig_head, orig_eyes, orig_hair)) {
         for (uint32_t i = 0; i < s->rem_n; ++i) {
             if (s->rem[i].item_hash) (void)nat2(NATIVE_REM_WARDROBE_ITEM, handle, (uint64_t)s->rem[i].item_hash);
         }
+        uint32_t kept_rems = 0u;
         for (uint32_t i = 0; i < s->rem_n; ++i) {
             uint32_t ih = s->rem[i].item_hash;
             uint32_t vh = s->rem[i].var_hash ? s->rem[i].var_hash : GAME_BASE_VARIANT;
@@ -419,19 +447,25 @@ static bool start_restore_snap(uint32_t snap_idx) {
             uint64_t ok = nat2(NATIVE_ADD_WARDROBE_ITEM, handle, (uint64_t)ih | ((uint64_t)vh << 32));
             bool valid = slot_validate_locked(slot);
             bool head_ok = slot_preserves_head(slot, orig_head, orig_eyes, orig_hair);
-            if ((ok & 1u) && valid && head_ok) continue;
+            if ((ok & 1u) && valid && head_ok) { kept_rems++; continue; }
             (void)nat2(NATIVE_REM_WARDROBE_ITEM, handle, (uint64_t)ih);
             if (vh != GAME_BASE_VARIANT) {
                 ok = nat2(NATIVE_ADD_WARDROBE_ITEM, handle, (uint64_t)ih | GAME_BASE_VARIANT_HI);
                 valid = slot_validate_locked(slot);
                 head_ok = slot_preserves_head(slot, orig_head, orig_eyes, orig_hair);
-                if ((ok & 1u) && valid && head_ok) continue;
+                if ((ok & 1u) && valid && head_ok) { kept_rems++; continue; }
                 (void)nat2(NATIVE_REM_WARDROBE_ITEM, handle, (uint64_t)ih);
             }
         }
+        if (s->rem_n > 0u && kept_rems == 0u) {
+            nat1(NATIVE_FREE_APPEARANCE, handle);
+            s->active = 0u;
+            g_ctrl.snap_count = modest_snap_recount(g_snaps, MODEST_SNAP_MAX);
+            return false;
+        }
     }
 
-    /* 4. Zero-unclothed safety guard */
+    /* 5. Zero-unclothed safety guard */
     bool has_upper = false, has_lower = false;
     slot_check_coverage(slot, &has_upper, &has_lower);
     if (!has_upper) {
@@ -1014,10 +1048,89 @@ static uint32_t g_scan_skipping_cutscene = 0;
 static uintptr_t g_scan_anim_peds[16];
 static uint32_t g_scan_anim_ped_n = 0;
 
+#define AUDIO_MUTE_CAT_MAX 48u
+#define AUDIO_MUTE_TABLE_MAX 256u
+typedef struct {
+    uintptr_t cat_ptr;
+    float saved_db;
+} MutedAudioCat;
+
+static MutedAudioCat g_muted_cats[AUDIO_MUTE_CAT_MAX];
+static uint32_t g_muted_cat_n = 0;
+static uint32_t g_muted_cat_mode = AUDIO_MUTE_DIALOGUE;
+
 static void audio_set_mute_frames(int32_t frames) {
     uintptr_t mixer = *(const uintptr_t *)(uintptr_t)GAME_AUDIO_MIXER_PTR;
     if (is_valid_heap_ptr(mixer)) {
         *(volatile int32_t *)(mixer + AUDIO_MIXER_MUTE_FRAMES) = frames;
+    }
+}
+
+static void audio_dialogue_mute_restore(void) {
+    for (uint32_t i = 0; i < g_muted_cat_n; ++i) {
+        uintptr_t p = g_muted_cats[i].cat_ptr;
+        if (is_valid_heap_ptr(p)) {
+            *(volatile float *)(p + AUDIO_CAT_DYN_VOL_OFF) = g_muted_cats[i].saved_db;
+        }
+    }
+    g_muted_cat_n = 0u;
+    audio_set_mute_frames(0);
+}
+
+static void audio_apply_blackout_mute(void) {
+    uint32_t mode = g_ctrl.audio_mute_mode;
+    if (mode >= AUDIO_MUTE_FULL) {
+        if (g_muted_cat_n > 0u) audio_dialogue_mute_restore();
+        audio_set_mute_frames(60);
+        return;
+    }
+
+    if (g_muted_cat_n > 0u && g_muted_cat_mode != mode) {
+        audio_dialogue_mute_restore();
+    }
+
+    if (g_muted_cat_n == 0u) {
+        uint32_t count = *(const volatile uint32_t *)(uintptr_t)GAME_AUDIO_CAT_MGR_COUNT;
+        uintptr_t table = *(const volatile uintptr_t *)(uintptr_t)GAME_AUDIO_CAT_MGR_TABLE;
+        if (count > 0u && count <= AUDIO_MUTE_TABLE_MAX && is_valid_heap_ptr(table)) {
+            AudioCatNode nodes[AUDIO_MUTE_TABLE_MAX];
+            uintptr_t ptrs[AUDIO_MUTE_TABLE_MAX];
+            uint32_t valid_n = 0u;
+            for (uint32_t i = 0; i < count; ++i) {
+                uintptr_t entry = table + (uintptr_t)i * 16u;
+                uintptr_t cat_ptr = *(const uintptr_t *)entry;
+                uint32_t name_hash = *(const uint32_t *)(entry + 8u);
+                if (!is_valid_heap_ptr(cat_ptr)) continue;
+                nodes[valid_n].name_hash = name_hash;
+                nodes[valid_n].parent_idx = *(const int16_t *)(cat_ptr + AUDIO_CAT_PARENT_IDX_OFF);
+                nodes[valid_n].self_idx = *(const int16_t *)(cat_ptr + AUDIO_CAT_SELF_IDX_OFF);
+                ptrs[valid_n] = cat_ptr;
+                valid_n++;
+            }
+            for (uint32_t i = 0; i < valid_n && g_muted_cat_n < AUDIO_MUTE_CAT_MAX; ++i) {
+                if (modest_audio_cat_should_mute(nodes, valid_n, i, mode)) {
+                    uintptr_t p = ptrs[i];
+                    g_muted_cats[g_muted_cat_n].cat_ptr = p;
+                    g_muted_cats[g_muted_cat_n].saved_db = *(const volatile float *)(p + AUDIO_CAT_DYN_VOL_OFF);
+                    g_muted_cat_n++;
+                }
+            }
+            g_muted_cat_mode = mode;
+        }
+    }
+
+    if (g_muted_cat_n == 0u) {
+        /* Fallback to full PCM mute if audCategoryManager table could not be read */
+        audio_set_mute_frames(60);
+        return;
+    }
+
+    audio_set_mute_frames(0);
+    for (uint32_t i = 0; i < g_muted_cat_n; ++i) {
+        uintptr_t p = g_muted_cats[i].cat_ptr;
+        if (is_valid_heap_ptr(p)) {
+            *(volatile float *)(p + AUDIO_CAT_DYN_VOL_OFF) = -100.0f;
+        }
     }
 }
 
@@ -1043,7 +1156,7 @@ static void blackout_start(uint32_t scene_handle) {
     }
     g_blackout_scene_handle = scene_handle;
     g_blackout_miss_ticks = 0u;
-    audio_set_mute_frames(60);
+    audio_apply_blackout_mute();
 }
 
 static void blackout_stop(void) {
@@ -1060,8 +1173,8 @@ static void blackout_stop(void) {
         }
         g_blackout_fade_handle = 0u;
     }
-    if (g_blackout_active) {
-        audio_set_mute_frames(0);
+    if (g_blackout_active || g_muted_cat_n > 0u) {
+        audio_dialogue_mute_restore();
         g_blackout_active = 0u;
         g_blackout_scene_handle = 0u;
         g_blackout_miss_ticks = 0u;
@@ -1148,6 +1261,14 @@ static void add_flagged_anim_ped(uintptr_t ped) {
     g_scan_anim_peds[g_scan_anim_ped_n++] = ped;
 }
 
+static uint32_t clear_flagged_ambient_anims(void) {
+    uint32_t cleared = 0u;
+    for (uint32_t i = 0; i < g_scan_anim_ped_n; ++i) {
+        if (clear_ped_tasks_safe(g_scan_anim_peds[i])) cleared++;
+    }
+    return cleared;
+}
+
 static void skip_romance_now(uint32_t now_tick, uint32_t rom_handle, bool rom_skippable, bool rom_clip_active) {
     if (rom_handle != 0u) {
         if (rom_skippable) {
@@ -1205,7 +1326,7 @@ static void scan_active_content(bool *out_blackout_scene_alive) {
     uintptr_t pend_u = pbase ? (pbase_u + (uintptr_t)pstride * (uintptr_t)pcap) : 0u;
 
     /* 1. Thread-safe CAnimSceneManager scan matching engine lock hierarchy */
-    uint32_t handles[256];
+    uint32_t handles[512];
     uint32_t handle_n = 0u;
     void (*rw_lock)(uintptr_t) = (void (*)(uintptr_t))GAME_RWLOCK_READ_LOCK;
     void (*rw_unlock)(uintptr_t) = (void (*)(uintptr_t))GAME_RWLOCK_READ_UNLOCK;
@@ -1218,7 +1339,7 @@ static void scan_active_content(bool *out_blackout_scene_alive) {
         uint32_t cnt = *(const uint32_t *)(asmgr + 0x1c);
         uint8_t **arr = *(uint8_t ***)(asmgr + 0x20);
         if (cnt > 0u && cnt <= cap && cap <= 4096u && is_valid_heap_ptr((uintptr_t)arr)) {
-            for (uint32_t i = 0; i < cnt && handle_n < 256u; ++i) {
+            for (uint32_t i = 0; i < cnt && handle_n < 512u; ++i) {
                 uint8_t *sc = arr[i];
                 if (!is_valid_heap_ptr((uintptr_t)sc)) continue;
                 if (*(const uint64_t *)sc != VTABLE_ANIMSCENE) continue;
@@ -1365,7 +1486,7 @@ static void step_content_monitor(uint32_t now_tick, bool action_up_edge, bool is
         blackout_stop();
     }
     if (g_blackout_active) {
-        audio_set_mute_frames(60);
+        audio_apply_blackout_mute();
     }
 
     bool need_scan = action_up_edge ||
@@ -1412,9 +1533,9 @@ static void step_content_monitor(uint32_t now_tick, bool action_up_edge, bool is
                 g_alerted_scene_handle = g_scan_flagged_handle;
                 g_ctrl.scenes_alerted++;
                 if (g_scan_flagged_skippable) {
-                    hud_feed("Mature scene: Press L3 + Up to skip", TOAST_SCENE_SKIP_PROMPT);
+                    hud_feed("Mature scene: Press R3 + Left to skip", TOAST_SCENE_SKIP_PROMPT);
                 } else {
-                    hud_feed("Mature scene: Press L3 + Up to hide & mute", TOAST_SCENE_HIDE_PROMPT);
+                    hud_feed("Mature scene: Press R3 + Left to hide & mute", TOAST_SCENE_HIDE_PROMPT);
                 }
                 g_ctrl.toggle_seq++;
             } else if (g_scan_flagged_handle == 0u) {
@@ -1440,7 +1561,7 @@ static void step_content_monitor(uint32_t now_tick, bool action_up_edge, bool is
                     if (rom_scene && g_scan_rom_handle != g_alerted_rom_handle) {
                         g_alerted_rom_handle = g_scan_rom_handle;
                         g_ctrl.romance_alerted++;
-                        hud_feed("Romance animation: Press L3 + Up to skip", TOAST_ROMANCE_PROMPT);
+                        hud_feed("Romance animation: Press R3 + Left to skip", TOAST_ROMANCE_PROMPT);
                         g_ctrl.toggle_seq++;
                     } else if (!rom_scene) {
                         g_alerted_rom_handle = 0u;
@@ -1451,7 +1572,7 @@ static void step_content_monitor(uint32_t now_tick, bool action_up_edge, bool is
                             g_rom_clip_was_active = 1u;
                             g_rom_clip_alert_cd = now_tick + 300u;
                             g_ctrl.romance_alerted++;
-                            hud_feed("Romance animation: Press L3 + Up to skip", TOAST_ROMANCE_PROMPT);
+                            hud_feed("Romance animation: Press R3 + Left to skip", TOAST_ROMANCE_PROMPT);
                             g_ctrl.toggle_seq++;
                         }
                     } else if (!rom_clip) {
@@ -1463,14 +1584,12 @@ static void step_content_monitor(uint32_t now_tick, bool action_up_edge, bool is
             /* C. Nearby NPC mature choreography alert */
             if (g_scan_anim_ped_n > 0u) {
                 if ((int32_t)(now_tick - g_anim_suppress_until) < 0) {
-                    for (uint32_t i = 0; i < g_scan_anim_ped_n; ++i) {
-                        if (clear_ped_tasks_safe(g_scan_anim_peds[i])) g_ctrl.anims_cleared++;
-                    }
+                    g_ctrl.anims_cleared += clear_flagged_ambient_anims();
                 } else if (g_scan_flagged_handle == 0u && g_scan_rom_handle == 0u && !g_scan_rom_clip &&
                            (!g_anim_was_nearby || (int32_t)(now_tick - g_anim_alert_cooldown) >= 0)) {
                     g_anim_was_nearby = 1u;
                     g_anim_alert_cooldown = now_tick + 600u;
-                    hud_feed("Mature animation nearby: Press L3 + Up to clear", TOAST_ANIM_NEARBY_PROMPT);
+                    hud_feed("Mature animation nearby: Press R3 + Left to clear", TOAST_ANIM_NEARBY_PROMPT);
                     g_ctrl.toggle_seq++;
                 }
             } else {
@@ -1479,7 +1598,7 @@ static void step_content_monitor(uint32_t now_tick, bool action_up_edge, bool is
         }
     }
 
-    /* On-demand L3 + D-Pad Up action */
+    /* On-demand R3 + D-Pad Left action */
     if (action_up_edge && !is_loading && (int32_t)(now_tick - g_action_cooldown) >= 0) {
         g_action_cooldown = now_tick + 16u;
         if (g_blackout_active) {
@@ -1496,7 +1615,7 @@ static void step_content_monitor(uint32_t now_tick, bool action_up_edge, bool is
                 g_ctrl.toggle_seq++;
             } else {
                 blackout_start(th);
-                hud_feed("Modest Mode: Scene hidden (L3 + Up to reveal)", TOAST_SCENE_HIDDEN);
+                hud_feed("Modest Mode: Scene hidden (R3 + Left to reveal)", TOAST_SCENE_HIDDEN);
                 g_ctrl.toggle_seq++;
             }
         } else if (g_scan_rom_handle != 0u || g_scan_rom_clip != 0u) {
@@ -1511,20 +1630,22 @@ static void step_content_monitor(uint32_t now_tick, bool action_up_edge, bool is
                 g_ctrl.toggle_seq++;
             } else {
                 blackout_start(th);
-                hud_feed("Modest Mode: Scene hidden (L3 + Up to reveal)", TOAST_SCENE_HIDDEN);
+                hud_feed("Modest Mode: Scene hidden (R3 + Left to reveal)", TOAST_SCENE_HIDDEN);
                 g_ctrl.toggle_seq++;
             }
-        } else if (g_scan_anim_ped_n > 0u) {
-            for (uint32_t i = 0; i < g_scan_anim_ped_n; ++i) {
-                if (clear_ped_tasks_safe(g_scan_anim_peds[i])) g_ctrl.anims_cleared++;
-            }
+        } else if (g_scan_anim_ped_n > 0u &&
+                   (int32_t)(now_tick - g_anim_suppress_until) >= 0) {
+            g_ctrl.anims_cleared += clear_flagged_ambient_anims();
             g_anim_suppress_until = now_tick + 750u;
             g_anim_alert_cooldown = now_tick + 750u;
             hud_feed("Modest Mode: Cleared mature animations", TOAST_ANIMS_CLEARED);
             g_ctrl.toggle_seq++;
         } else {
             blackout_start(0u);
-            hud_feed("Modest Mode: Hidden & muted (L3 + Up to reveal)", TOAST_MANUAL_HIDDEN);
+            hud_feed(g_ctrl.audio_mute_mode >= AUDIO_MUTE_FULL
+                         ? "Modest Mode: Hidden & muted (R3 + Left to reveal)"
+                         : "Modest Mode: Hidden - dialogue only (R3 + Left to reveal)",
+                     TOAST_MANUAL_HIDDEN);
             g_ctrl.toggle_seq++;
         }
     }
@@ -1551,7 +1672,7 @@ void modest_tick(void) {
 
     /* ---- DualSense Hotkeys ----
        1. L3 + D-pad Down -> Toggle Modest Mode ON / OFF (restoring original outfits on OFF)
-       2. L3 + D-pad Up   -> On-demand Skip / Hide+Mute / Clear Mature or Romance Animation
+       2. R3 + D-pad Left -> On-demand Skip / Hide+Mute / Clear Mature or Romance Animation
        3. R3 + D-pad Down -> Cycle Romance Skip mode: Prompt -> Auto-Skip -> OFF
     */
     PadEdges edges = { false, false, false };
@@ -1573,7 +1694,7 @@ void modest_tick(void) {
             g_rom_auto_skip_handle = 0u;
             g_rom_clip_was_active = 0u;
             if (next_rm == ROMANCE_MODE_PROMPT) {
-                hud_feed("Romance Skip: Prompt (L3 + Up)", TOAST_ROMANCE_MODE_PROMPT);
+                hud_feed("Romance Skip: Prompt (R3 + Left)", TOAST_ROMANCE_MODE_PROMPT);
             } else if (next_rm == ROMANCE_MODE_AUTO) {
                 hud_feed("Romance Skip: Auto-Skip", TOAST_ROMANCE_MODE_AUTO);
             } else {

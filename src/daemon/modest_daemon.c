@@ -339,11 +339,29 @@ static bool is_gtavi_eboot(uint32_t pid) {
     return memcmp(got, kSig, sizeof(kSig)) == 0;
 }
 
+static bool is_valid_heap_ptr(uint64_t p) {
+    return p >= 0x400000ULL && p < 0x1000000000000ULL && (p & 7ULL) == 0ULL;
+}
+
 static bool is_story_loaded(uint32_t pid) {
+    /*
+     * Never inject during initial boot/loading (when local_ped points to the
+     * early-boot dummy at (0,0,1) and IS_LOADING is non-zero). Calling ps5debug-NG
+     * alloc/ptrace during initial boot can wedge GTA VI's world load.
+     */
+    uint32_t is_loading = 1u;
+    if (!proc_read(pid, GAME_IS_LOADING_FLAG, &is_loading, 4) || is_loading != 0u) {
+        return false;
+    }
     uint64_t local = 0, pool = 0;
-    if (!proc_read(pid, GAME_LOCAL_PED_POINTER, &local, 8)) return false;
-    if (!proc_read(pid, GAME_PED_POOL, &pool, 8)) return false;
-    return (local > 0x100000ULL) && (pool > 0x100000ULL);
+    if (!proc_read(pid, GAME_LOCAL_PED_POINTER, &local, 8) || !is_valid_heap_ptr(local)) return false;
+    if (!proc_read(pid, GAME_PED_POOL, &pool, 8) || !is_valid_heap_ptr(pool)) return false;
+
+    uint64_t model = 0;
+    if (!proc_read(pid, local + 0x20u, &model, 8) || !is_valid_heap_ptr(model)) return false;
+    uint64_t mhash = 0;
+    if (!proc_read(pid, model + 0x60u, &mhash, 8)) return false;
+    return (mhash == HASH_JASON || mhash == HASH_LUCIA);
 }
 
 static bool attach_or_inject(uint32_t pid, uint64_t *out_ctrl, bool *out_reattached) {
@@ -488,19 +506,19 @@ static void dispatch_toast(uint32_t toast_id, uint32_t mode) {
             notify("Modest Mode: OFF");
             break;
         case TOAST_SCENE_SKIP_PROMPT:
-            notify("Modest Mode: Mature scene detected\nPress L3 + D-pad Up to skip");
+            notify("Modest Mode: Mature scene detected\nPress R3 + D-pad Left to skip");
             break;
         case TOAST_SCENE_HIDE_PROMPT:
-            notify("Modest Mode: Mature scene detected\nPress L3 + D-pad Up to hide & mute");
+            notify("Modest Mode: Mature scene detected\nPress R3 + D-pad Left to hide & mute");
             break;
         case TOAST_ANIM_NEARBY_PROMPT:
-            notify("Modest Mode: Mature animation nearby\nPress L3 + D-pad Up to clear");
+            notify("Modest Mode: Mature animation nearby\nPress R3 + D-pad Left to clear");
             break;
         case TOAST_SCENE_SKIPPING:
             notify("Modest Mode: Skipping scene...");
             break;
         case TOAST_SCENE_HIDDEN:
-            notify("Modest Mode: Scene hidden & muted\nPress L3 + D-pad Up to reveal");
+            notify("Modest Mode: Scene hidden (dialogue only)\nPress R3 + D-pad Left to reveal");
             break;
         case TOAST_VIEW_RESTORED:
             notify("Modest Mode: View & audio restored");
@@ -512,16 +530,16 @@ static void dispatch_toast(uint32_t toast_id, uint32_t mode) {
             notify("Modest Mode: Cleared mature animations");
             break;
         case TOAST_MANUAL_HIDDEN:
-            notify("Modest Mode: Hidden & muted\nPress L3 + D-pad Up to reveal");
+            notify("Modest Mode: Hidden (dialogue only)\nPress R3 + D-pad Left to reveal");
             break;
         case TOAST_ROMANCE_PROMPT:
-            notify("Modest Mode: Romance animation detected\nPress L3 + D-pad Up to skip");
+            notify("Modest Mode: Romance animation detected\nPress R3 + D-pad Left to skip");
             break;
         case TOAST_ROMANCE_SKIPPED:
             notify("Modest Mode: Skipped romance animation");
             break;
         case TOAST_ROMANCE_MODE_PROMPT:
-            notify("Romance Skip: Prompt\n(Press L3 + D-pad Up to skip)");
+            notify("Romance Skip: Prompt\n(Press R3 + D-pad Left to skip)");
             break;
         case TOAST_ROMANCE_MODE_AUTO:
             notify("Romance Skip: Auto-Skip ON\n(R3 + D-pad Down to change)");
@@ -550,10 +568,11 @@ int main(void) {
         return 0;
     }
 
-    notify("ModestDresser v" MODEST_VERSION_STR " ready\nL3+Down=Modest | L3+Up=Skip/Hide | R3+Down=Romance");
+    notify("ModestDresser v" MODEST_VERSION_STR " ready\nL3+Down=Modest | R3+Left=Skip/Hide | R3+Down=Romance");
 
     uint32_t attached_pid = 0;
     uint32_t seen_pid = 0;
+    uint32_t ready_polls = 0;
     uint64_t ctrl_addr = 0;
     uint32_t last_toggle_seq = 0;
     ModestCtrl ctrl_snap;
@@ -564,10 +583,15 @@ int main(void) {
             if (pid > 0) {
                 if ((uint32_t)pid != seen_pid) {
                     seen_pid = (uint32_t)pid;
+                    ready_polls = 0;
                     klog_printf("[ModestDresser] detected GTA VI eboot.bin pid=%u, waiting for story load\n",
                                 seen_pid);
                 }
                 if (is_story_loaded((uint32_t)pid)) {
+                    if (++ready_polls < 2u) {
+                        usleep(2000000);
+                        continue;
+                    }
                     uint64_t ctrl = 0;
                     bool reattached = false;
                     if (attach_or_inject((uint32_t)pid, &ctrl, &reattached)) {
@@ -584,7 +608,7 @@ int main(void) {
                                     reattached ? "re-attached" : "injected");
                         if (mode == MODEST_MODE_AUTO) {
                             notify("ModestDresser v" MODEST_VERSION_STR " active in GTA VI!\n"
-                                   "L3+Down=Modest | L3+Up=Skip/Hide | R3+Down=Romance");
+                                   "L3+Down=Modest | R3+Left=Skip/Hide | R3+Down=Romance");
                         } else {
                             notify("ModestDresser v" MODEST_VERSION_STR " attached (Standby)\n"
                                    "L3 + D-pad Down = Resume");
@@ -592,9 +616,12 @@ int main(void) {
                         usleep(300000);
                         continue;
                     }
+                } else {
+                    ready_polls = 0;
                 }
             } else {
                 seen_pid = 0;
+                ready_polls = 0;
             }
             usleep(2000000);
         } else {

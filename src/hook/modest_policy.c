@@ -212,7 +212,13 @@ void modest_evaluate_outfit(const OutfitEvalInput *in, OutfitEvalResult *out) {
 bool modest_is_mission_or_script_ped_fields(uintptr_t script_ext_ptr,
                                             uint32_t pop_word,
                                             uint8_t delete_flags) {
-    if (script_ext_ptr != 0u) return true;
+    /*
+     * Note: ambient venue/pool/club/scenario NPCs also receive a non-null ped+0x38
+     * extension while keeping POPTYPE_RANDOM_AMBIENT (pop=10, pop_word&0x3e == 0x14).
+     * Gate on POPTYPE_MISSION (pop=5, 0x0a) and pending-delete (ped+0xb0 & 1) so
+     * story/mission actors stay protected without skipping ambient venues.
+     */
+    (void)script_ext_ptr;
     if ((pop_word & 0x3eu) == 0x0au) return true;
     if ((delete_flags & 1u) != 0u) return true;
     return false;
@@ -432,7 +438,7 @@ void modest_pad_poll_edges(const uint32_t cur_buttons[GAME_PAD_COUNT],
     out_edges->content_action = false;
     out_edges->romance_cycle = false;
 
-    const uint32_t m_up = PAD_L3 | PAD_DPAD_UP;
+    const uint32_t m_act = PAD_R3 | PAD_DPAD_LEFT;
     const uint32_t m_mod = PAD_L3 | PAD_DPAD_DOWN;
     const uint32_t m_rom = PAD_R3 | PAD_DPAD_DOWN;
 
@@ -441,7 +447,7 @@ void modest_pad_poll_edges(const uint32_t cur_buttons[GAME_PAD_COUNT],
         uint32_t prev = prev_buttons[p];
         prev_buttons[p] = cur;
 
-        if ((cur & m_up) == m_up && (prev & m_up) != m_up) {
+        if ((cur & m_act) == m_act && (prev & m_act) != m_act) {
             out_edges->content_action = true;
         }
         if ((cur & m_rom) == m_rom && (prev & m_rom) != m_rom) {
@@ -451,4 +457,43 @@ void modest_pad_poll_edges(const uint32_t cur_buttons[GAME_PAD_COUNT],
             out_edges->modest_toggle = true;
         }
     }
+}
+
+bool modest_audio_cat_should_mute(const AudioCatNode *nodes, uint32_t count,
+                                  uint32_t node_pos, uint32_t mute_mode) {
+    if (!nodes || count == 0u || node_pos >= count) return false;
+    if (mute_mode >= AUDIO_MUTE_FULL) return false;
+
+    int16_t idx_world = -1;
+    int16_t idx_speech = -1;
+    for (uint32_t i = 0; i < count; ++i) {
+        if (nodes[i].name_hash == AUDCAT_GAME_WORLD) idx_world = nodes[i].self_idx;
+        else if (nodes[i].name_hash == AUDCAT_SPEECH) idx_speech = nodes[i].self_idx;
+    }
+
+    const AudioCatNode *n = &nodes[node_pos];
+    /* Mute all music, score, interactive music, and radio */
+    if (n->name_hash == AUDCAT_MUSIC_SLIDER) return true;
+    /* Mute cutscene SFX / reverb bed (scripted dialogue runs on SPEECH_SCRIPTED) */
+    if (n->name_hash == AUDCAT_CUTSCENES) return true;
+
+    /* Mute all non-speech world SFX subtrees (ambience, water, peds, vehicles, weapons, etc.) */
+    if (idx_world >= 0 && n->parent_idx == idx_world) {
+        return n->name_hash != AUDCAT_SPEECH;
+    }
+
+    /* Within SPEECH, mute pain/breathing/non-verbal vocalizations; optionally mute ambient chatter */
+    if (idx_speech >= 0 && n->parent_idx == idx_speech) {
+        if (n->name_hash == AUDCAT_SPEECH_PAIN ||
+            n->name_hash == AUDCAT_SPEECH_BREATHING ||
+            n->name_hash == AUDCAT_SPEECH_VOCAL) {
+            return true;
+        }
+        if (mute_mode == AUDIO_MUTE_SCRIPTED_ONLY && n->name_hash == AUDCAT_SPEECH_AMBIENT) {
+            return true;
+        }
+        return false;
+    }
+
+    return false;
 }

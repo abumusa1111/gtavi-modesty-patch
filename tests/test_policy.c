@@ -225,10 +225,11 @@ static void test_outfit_evaluation_rules(void) {
 static void test_mission_ped_and_identity_guards(void) {
     /* Ambient ped: ped+0x38 == 0, (ped+0xb4 & 0x3e) == 0x14, (ped+0xb0 & 1) == 0 */
     assert(!modest_is_mission_or_script_ped_fields(0u, 0x14u, 0x10u));
-    /* Script/mission entity via ped+0x38 != 0 */
-    assert(modest_is_mission_or_script_ped_fields(0x114f4c1290ULL, 0x14u, 0x10u));
+    /* Ambient venue/pool/scenario ped: ped+0x38 != 0 with POPTYPE_RANDOM_AMBIENT (0x14) must NOT be skipped */
+    assert(!modest_is_mission_or_script_ped_fields(0x114f4c1290ULL, 0x14u, 0x10u));
     /* POPTYPE_MISSION via (ped+0xb4 & 0x3e) == 0x0a */
     assert(modest_is_mission_or_script_ped_fields(0u, 0x0au, 0x10u));
+    assert(modest_is_mission_or_script_ped_fields(0x114f4c1290ULL, 0x0au, 0x10u));
     /* Pending delete via ped+0xb0 & 1 */
     assert(modest_is_mission_or_script_ped_fields(0u, 0x14u, 0x11u));
 
@@ -352,13 +353,13 @@ static void test_dualsense_edge_detection(void) {
     modest_pad_poll_edges(cur, prev, &e);
     assert(!e.modest_toggle && !e.content_action && !e.romance_cycle);
 
-    /* Keep holding L3, release Down, tap Up -> fires content_action only */
-    cur[0] = PAD_L3 | PAD_DPAD_UP;
+    /* R3 + Left fires content_action only (does not touch D-pad Up / phone) */
+    cur[0] = PAD_R3 | PAD_DPAD_LEFT;
     modest_pad_poll_edges(cur, prev, &e);
     assert(!e.modest_toggle && e.content_action && !e.romance_cycle);
 
-    /* L3 + Left and L3 + Right must produce ZERO events */
-    cur[0] = PAD_L3 | PAD_DPAD_LEFT | PAD_DPAD_RIGHT;
+    /* L3 + Up, L3 + Left, and L3 + Right must produce ZERO events */
+    cur[0] = PAD_L3 | PAD_DPAD_UP | PAD_DPAD_LEFT | PAD_DPAD_RIGHT;
     modest_pad_poll_edges(cur, prev, &e);
     assert(!e.modest_toggle && !e.content_action && !e.romance_cycle);
 
@@ -367,6 +368,55 @@ static void test_dualsense_edge_detection(void) {
     cur[2] = PAD_R3 | PAD_DPAD_DOWN;
     modest_pad_poll_edges(cur, prev, &e);
     assert(!e.modest_toggle && !e.content_action && e.romance_cycle);
+}
+
+static void test_audio_dialogue_mute_filter(void) {
+    /* Mirrors GTA VI's real audCategory tree structure */
+    const AudioCatNode tree[] = {
+        { AUDCAT_BASE,             0,  -1 }, /* 0 */
+        { AUDCAT_SFX_SLIDER,       1,   0 }, /* 1 */
+        { AUDCAT_GAME_WORLD,       2,   1 }, /* 2 */
+        { 0x8e7dd3e0u,             3,   2 }, /* 3: AMBIENCE */
+        { 0x8da12117u,            44,   2 }, /* 4: PEDS */
+        { AUDCAT_SPEECH,          62,   2 }, /* 5: SPEECH */
+        { AUDCAT_SPEECH_AMBIENT,  63,  62 }, /* 6: SPEECH_AMBIENT */
+        { AUDCAT_SPEECH_SCRIPTED, 64,  62 }, /* 7: SPEECH_SCRIPTED */
+        { AUDCAT_SPEECH_PAIN,     65,  62 }, /* 8: SPEECH_PAIN */
+        { AUDCAT_SPEECH_BREATHING,67,  62 }, /* 9: SPEECH_BREATHING */
+        { AUDCAT_SPEECH_VOCAL,    68,  62 }, /* 10: SPEECH_VOCALIZATIONS */
+        { 0xcadd9676u,           108,   2 }, /* 11: WATER */
+        { AUDCAT_CUTSCENES,      130,   1 }, /* 12: CUTSCENES */
+        { AUDCAT_FRONTEND_MENU,  133,   1 }, /* 13: FRONTEND_MENU */
+        { AUDCAT_MUSIC_SLIDER,   135,   0 }, /* 14: MUSIC_SLIDER */
+        { 0xc6a400e9u,           167,   0 }, /* 15: system / narration */
+    };
+    const uint32_t n = (uint32_t)(sizeof(tree) / sizeof(tree[0]));
+
+    /* Default mode: AUDIO_MUTE_DIALOGUE keeps SPEECH_SCRIPTED + SPEECH_AMBIENT + UI/system */
+    assert(!modest_audio_cat_should_mute(tree, n, 0u,  AUDIO_MUTE_DIALOGUE)); /* BASE */
+    assert(!modest_audio_cat_should_mute(tree, n, 1u,  AUDIO_MUTE_DIALOGUE)); /* SFX_SLIDER */
+    assert(!modest_audio_cat_should_mute(tree, n, 2u,  AUDIO_MUTE_DIALOGUE)); /* GAME_WORLD */
+    assert( modest_audio_cat_should_mute(tree, n, 3u,  AUDIO_MUTE_DIALOGUE)); /* AMBIENCE */
+    assert( modest_audio_cat_should_mute(tree, n, 4u,  AUDIO_MUTE_DIALOGUE)); /* PEDS */
+    assert(!modest_audio_cat_should_mute(tree, n, 5u,  AUDIO_MUTE_DIALOGUE)); /* SPEECH parent */
+    assert(!modest_audio_cat_should_mute(tree, n, 6u,  AUDIO_MUTE_DIALOGUE)); /* SPEECH_AMBIENT */
+    assert(!modest_audio_cat_should_mute(tree, n, 7u,  AUDIO_MUTE_DIALOGUE)); /* SPEECH_SCRIPTED */
+    assert( modest_audio_cat_should_mute(tree, n, 8u,  AUDIO_MUTE_DIALOGUE)); /* SPEECH_PAIN */
+    assert( modest_audio_cat_should_mute(tree, n, 9u,  AUDIO_MUTE_DIALOGUE)); /* SPEECH_BREATHING */
+    assert( modest_audio_cat_should_mute(tree, n, 10u, AUDIO_MUTE_DIALOGUE)); /* SPEECH_VOCAL */
+    assert( modest_audio_cat_should_mute(tree, n, 11u, AUDIO_MUTE_DIALOGUE)); /* WATER */
+    assert( modest_audio_cat_should_mute(tree, n, 12u, AUDIO_MUTE_DIALOGUE)); /* CUTSCENES */
+    assert(!modest_audio_cat_should_mute(tree, n, 13u, AUDIO_MUTE_DIALOGUE)); /* FRONTEND_MENU */
+    assert( modest_audio_cat_should_mute(tree, n, 14u, AUDIO_MUTE_DIALOGUE)); /* MUSIC_SLIDER */
+    assert(!modest_audio_cat_should_mute(tree, n, 15u, AUDIO_MUTE_DIALOGUE)); /* system */
+
+    /* Scripted-only mode also mutes SPEECH_AMBIENT while keeping SPEECH_SCRIPTED */
+    assert( modest_audio_cat_should_mute(tree, n, 6u,  AUDIO_MUTE_SCRIPTED_ONLY));
+    assert(!modest_audio_cat_should_mute(tree, n, 7u,  AUDIO_MUTE_SCRIPTED_ONLY));
+
+    /* Full mute delegates to AUDIO_MIXER_MUTE_FRAMES so per-category returns false */
+    assert(!modest_audio_cat_should_mute(tree, n, 3u,  AUDIO_MUTE_FULL));
+    assert(!modest_audio_cat_should_mute(tree, n, 14u, AUDIO_MUTE_FULL));
 }
 
 int main(void) {
@@ -380,6 +430,7 @@ int main(void) {
     RUN_TEST(test_cache_ttl_and_wraparound);
     RUN_TEST(test_snapshot_diff_merge_and_eviction);
     RUN_TEST(test_dualsense_edge_detection);
+    RUN_TEST(test_audio_dialogue_mute_filter);
     printf("All %d C tests passed.\n", g_tests_run);
     return 0;
 }

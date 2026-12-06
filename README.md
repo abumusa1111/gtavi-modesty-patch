@@ -4,6 +4,19 @@ A toggleable **modesty & mature-content patch** for **Grand Theft Auto VI** on j
 
 Built for living-room play, streaming, and anyone who wants to enjoy Vice City without revealing outfits, strip-club animations, or explicit cutscenes — with transparent on-screen prompts so you always know what's filtered and stay in control.
 
+## Preview
+
+![Before and After — GTA VI Modesty Patch on PS5](docs/media/before_after.jpg)
+
+<details open>
+<summary><strong>Animated Before → After Comparison</strong></summary>
+
+<p align="center">
+  <img src="docs/media/before_after_wipe.gif" alt="Animated Before and After wipe showing Modest Mode ON" width="860">
+</p>
+
+</details>
+
 ---
 
 ## What It Does
@@ -14,22 +27,22 @@ Built for living-room play, streaming, and anyone who wants to enjoy Vice City w
 - **Optional stricter filter** — optionally replaces all shorts and skirts too (`strict = 3`).
 - **Instant revert (`L3 + D-pad Down`)** — snapshots modified outfits so toggling the patch OFF cleanly restores original clothing without ever leaving an NPC unclothed.
 
-### 2. On-Demand Prompts for Explicit Cutscenes & Animations (`L3 + D-pad Up`)
-Rather than silently cutting content behind your back, the patch alerts you with an in-game HUD ticker and PS5 notification whenever flagged content appears and only acts when you press **`L3 + D-pad Up`**:
+### 2. On-Demand Prompts for Explicit Cutscenes & Animations (`R3 + D-pad Left`)
+Rather than silently cutting content behind your back, the patch alerts you with an in-game HUD ticker and PS5 notification whenever flagged content appears and only acts when you press **`R3 + D-pad Left`**:
 - **Skippable explicit cutscenes** → triggers the game's native skip cleanly.
-- **Non-skippable explicit cutscenes** → fades the screen to black and mutes game audio until the scene ends (press `L3 + Up` again anytime to reveal early, or let it auto-restore when the scene finishes).
-- **Suggestive NPC animations** (stripping, club/pole/twerk choreography, etc.) → interrupts and clears the flagged NPCs' scripted animations nearby.
-- **Manual panic Hide & Mute** — press **`L3 + D-pad Up`** at any time during unflagged gameplay or cutscenes to immediately black out & mute video/audio, and press again to reveal.
+- **Non-skippable explicit cutscenes** → fades the screen to black and mutes music, radio, ambient SFX, cutscene foley, and non-verbal vocalizations while **keeping spoken dialogue audible** so you can still follow the story (press `R3 + Left` again anytime to reveal early, or let it auto-restore when the scene finishes; full PCM silence is also available via `audio-mute-mode 2`).
+- **Suggestive NPC animations** (stripping, club/pole/twerk choreography, etc.) → interrupts and clears the flagged NPCs' scripted animations and scenarios nearby.
+- **Manual panic Hide & Dialogue-Only Mute** — press **`R3 + D-pad Left`** at any time during unflagged gameplay or cutscenes to black out the screen while keeping dialogue audible, and press again to reveal (if nearby ambient animations were just cleared, pressing `R3 + Left` a second time immediately hides the screen).
 
 ### 3. Optional Jason & Lucia Romance Animation Skip (`R3 + D-pad Down`)
 - Detects intimate/romance animations and scenes between Jason and Lucia.
 - Press **`R3 + D-pad Down`** anytime to cycle between:
-  - **Prompt** *(default)* — alerts on-screen and skips only when you press `L3 + D-pad Up`.
+  - **Prompt** *(default)* — alerts on-screen and skips only when you press `R3 + D-pad Left`.
   - **Auto-Skip** — skips or fast-forwards under blackout+mute automatically.
   - **OFF** — leaves romance animations untouched.
 
 ### 4. Mission-Safe & Background Autoload
-- **Mission-safe by design** — skips all mission-owned and script-owned NPCs (`IS_ENTITY_A_MISSION_ENTITY` / `POPTYPE_MISSION`), acquires the game's native script/wardrobe/AnimScene locks, and pauses during loading screens, black fades, character switches, and active cutscene skips.
+- **Mission-safe by design** — skips mission-owned NPCs (`POPTYPE_MISSION` and pending-delete entities) while still dressing ambient venue/pool/club NPCs, acquires the game's native script/wardrobe/AnimScene locks, and pauses during loading screens, black fades, character switches, and active cutscene skips.
 - **Set-and-forget PS5 daemon** — supports Payload Manager cold-boot autoload, waits until story mode finishes loading, chains cleanly with other hooks, and detaches/re-attaches cleanly across game restarts.
 - **Recommended companion** — pairs cleanly with GTA VI's built-in **NoNudity / CERO** XML patch via LeonidaLoader (the XML patch disables bare nudity at the engine level, while ModestDresser handles revealing clothing, cutscenes, and animations dynamically at runtime).
 
@@ -40,8 +53,8 @@ Rather than silently cutting content behind your back, the patch alerts you with
 | Shortcut | Action |
 |---|---|
 | **`L3 + D-pad Down`** | Toggle **Modest Mode ON / OFF** (restores snapshotted outfits on OFF) |
-| **`L3 + D-pad Up`** | **Content Action**: Skip flagged scene / Hide & Mute / Reveal / Clear nearby mature animations (also works anytime as manual Hide & Mute) |
-| **`R3 + D-pad Down`** | Cycle **Romance Skip**: `Prompt (L3 + Up)` → `Auto-Skip` → `OFF` |
+| **`R3 + D-pad Left`** | **Content Action**: Skip flagged scene / Hide screen (dialogue-only audio) / Reveal / Clear nearby mature animations |
+| **`R3 + D-pad Down`** | Cycle **Romance Skip**: `Prompt (R3 + Left)` → `Auto-Skip` → `OFF` |
 
 ---
 
@@ -71,7 +84,8 @@ export PS5_HOST=<your-ps5-ip>
 python3 tools/modest_ctl.py status
 python3 tools/modest_ctl.py strict 3         # also replace all shorts & skirts
 python3 tools/modest_ctl.py lucia-mode 2     # keep Lucia in full-coverage preset
-python3 tools/modest_ctl.py romance-mode 2   # auto-skip romance animations
+python3 tools/modest_ctl.py romance-mode 2    # auto-skip romance animations
+python3 tools/modest_ctl.py audio-mute-mode 1 # 0=dialogue-only (default), 1=scripted dialogue only, 2=full mute
 ```
 
 ## Building & Testing from Source

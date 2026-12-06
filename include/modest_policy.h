@@ -15,7 +15,7 @@
 #include "modest_abi.h"
 
 #define MODEST_CACHE_SIZE   256u
-#define MODEST_SNAP_MAX     64u
+#define MODEST_SNAP_MAX     256u
 #define MODEST_SNAP_MAX_REM 20u
 #define MODEST_SNAP_MAX_ADD 12u
 #define MODEST_MAX_REM_LIST 16u
@@ -86,6 +86,12 @@ typedef struct {
     bool romance_cycle;
 } PadEdges;
 
+typedef struct {
+    uint32_t name_hash;
+    int16_t self_idx;
+    int16_t parent_idx;
+} AudioCatNode;
+
 typedef bool (*ModestPoolAliveFn)(uint32_t pool_idx, uint32_t pool_sv, void *ctx);
 
 /* Sorted JOAAT-32 binary search */
@@ -134,3 +140,7 @@ void modest_snap_commit(OutfitSnap *snaps, uint32_t snap_max, uint32_t *evict_rr
 void modest_pad_poll_edges(const uint32_t cur_buttons[GAME_PAD_COUNT],
                            uint32_t prev_buttons[GAME_PAD_COUNT],
                            PadEdges *out_edges);
+
+/* Selective dialogue-only audio category filter */
+bool modest_audio_cat_should_mute(const AudioCatNode *nodes, uint32_t count,
+                                  uint32_t node_pos, uint32_t mute_mode);

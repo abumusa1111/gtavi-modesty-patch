@@ -26,6 +26,7 @@ OFF_LUCIA_PRESET = 0x3D0
 OFF_TOGGLE_SEQ = 0x3D8
 OFF_RESTORED_OK = 0x3E0
 OFF_ABI_VERSION = 0x3E8
+OFF_AUDIO_MUTE_MODE = 0x3EC
 OFF_LAST_TOAST = 0x3F4
 OFF_CONTENT_EN = 0x3F8
 OFF_ROMANCE_MODE = 0x418
@@ -41,8 +42,14 @@ MODE_NAMES = {
 
 ROMANCE_NAMES = {
     0: "OFF",
-    1: "PROMPT (L3 + Up)",
+    1: "PROMPT (R3 + Left)",
     2: "AUTO-SKIP",
+}
+
+AUDIO_MUTE_NAMES = {
+    0: "DIALOGUE_ONLY (keep dialogue)",
+    1: "SCRIPTED_ONLY (story dialogue only)",
+    2: "FULL_MUTE (silence all audio)",
 }
 
 
@@ -79,8 +86,8 @@ def parse_ctrl(raw: bytes) -> dict[str, int]:
         "<IIIIIIII", raw, OFF_TICKS
     )
     lucia_mode = struct.unpack_from("<I", raw, OFF_LUCIA_MODE)[0]
-    lucia_preset, lucia_dressed, toggle_seq, pad_en, restored_ok, snap_count, abi_ver = struct.unpack_from(
-        "<IIIIIII", raw, OFF_LUCIA_PRESET
+    lucia_preset, lucia_dressed, toggle_seq, pad_en, restored_ok, snap_count, abi_ver, audio_mute = struct.unpack_from(
+        "<IIIIIIII", raw, OFF_LUCIA_PRESET
     )
     last_toast, content_en, scene_hash, scene_hdl, scene_flags = struct.unpack_from(
         "<IIIII", raw, OFF_LAST_TOAST
@@ -91,6 +98,7 @@ def parse_ctrl(raw: bytes) -> dict[str, int]:
     return {
         "magic": magic,
         "abi_version": abi_ver,
+        "audio_mute_mode": audio_mute,
         "mode": mode,
         "strict": strict,
         "radius_sq": rad_sq,
@@ -144,6 +152,8 @@ def main(argv: list[str] | None = None) -> int:
     p_lucia.add_argument("value", type=int, choices=[0, 1, 2])
     p_rom = sub.add_parser("romance-mode", help="Set romance skip mode (0=OFF, 1=PROMPT, 2=AUTO)")
     p_rom.add_argument("value", type=int, choices=[0, 1, 2])
+    p_aud = sub.add_parser("audio-mute-mode", help="Set blackout audio mute mode (0=DIALOGUE, 1=SCRIPTED, 2=FULL)")
+    p_aud.add_argument("value", type=int, choices=[0, 1, 2])
     sub.add_parser("clear-cache", help="Clear the NPC inspection cache")
 
     args = parser.parse_args(argv)
@@ -163,6 +173,7 @@ def main(argv: list[str] | None = None) -> int:
             print(f"  strict        : 0x{info['strict']:x}  radius_sq={info['radius_sq']}")
             print(f"  lucia_mode    : {info['lucia_mode']}  lucia_dressed={info['lucia_dressed']}")
             print(f"  romance_mode  : {info['romance_mode']} ({ROMANCE_NAMES.get(info['romance_mode'], 'UNKNOWN')})")
+            print(f"  audio_mute    : {info['audio_mute_mode']} ({AUDIO_MUTE_NAMES.get(info['audio_mute_mode'], 'UNKNOWN')})")
             print(
                 f"  npc_stats     : ticks={info['ticks']} scanned={info['scanned']} "
                 f"flagged={info['skimpy_found']} dressed={info['dressed_ok']} fail={info['dressed_fail']} "
@@ -186,6 +197,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.cmd == "romance-mode":
             dbg.write_u32(pid, ctrl_addr + OFF_ROMANCE_MODE, args.value)
             print(f"Set romance_mode = {args.value}")
+        elif args.cmd == "audio-mute-mode":
+            dbg.write_u32(pid, ctrl_addr + OFF_AUDIO_MUTE_MODE, args.value)
+            print(f"Set audio_mute_mode = {args.value}")
         elif args.cmd == "clear-cache":
             dbg.write_u32(pid, ctrl_addr + OFF_CLEAR_CACHE, 1)
             print("Requested NPC inspection cache clear")

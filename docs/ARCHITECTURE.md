@@ -35,12 +35,13 @@ tools/
 
 ## Concurrency & Stability Invariants
 
-- **Mission-Entity Isolation**: Ambient NPC dressing checks `ped+0x38 != 0` (`IS_ENTITY_A_MISSION_ENTITY`), `(ped+0xb4 & 0x3e) == 0x0a` (`POPTYPE_MISSION`), and `ped+0xb0 & 1` (pending delete). Mission and script-owned NPCs are never modified.
+- **Mission-Entity Isolation**: Ambient NPC dressing checks `(ped+0xb4 & 0x3e) == 0x0a` (`POPTYPE_MISSION`) and `ped+0xb0 & 1` (pending delete). Story/mission actors are never modified, while ambient venue/pool/club NPCs (`POPTYPE_RANDOM_AMBIENT`) remain covered even when participating in ambient scenarios.
 - **Engine Lock Hierarchy**:
   - `CAnimSceneManager` is scanned in two phases: hold `GAME_ANIMSCENE_MGR_LOCK` (read) only to copy scene handles, release it, then look up each handle and acquire its striped `GAME_ANIMSCENE_LOCKS[idx]` (read).
   - Appearance validation and stream start acquire `GAME_SCRIPT_LOCK_OBJ` followed by `GAME_WARDROBE_LOCK` (matching the game's native lock order) and verify `GAME_APPEARANCE_START` returns non-NULL.
   - Appearance release uses the game's locked `NATIVE_RELEASE_APPEARANCE` (`0x06fad040`) native prior to `NATIVE_FREE_APPEARANCE`.
   - Entity handle lookups acquire `GAME_SCRIPT_LOCK_OBJ` and pass `mode = 1` (engine safety checks) or `mode = 0` (lookup-only without allocation).
+- **Selective Dialogue-Only Audio Isolation**: During screen hide (`R3 + D-pad Left`), the hook walks GTA VI's `audCategoryManager` tree (`GAME_AUDIO_CAT_MGR_TABLE`) and attenuates non-dialogue subtrees (`MUSIC_SLIDER`, `CUTSCENES`, all non-`SPEECH` children of `GAME_WORLD`, plus `SPEECH_PAIN`, `SPEECH_BREATHING`, and `SPEECH_VOCALIZATIONS`) to `-100 dB` via `audCategory + 0x70` while leaving `SPEECH_SCRIPTED` (and by default `SPEECH_AMBIENT`) untouched. Original per-category dB values are saved prior to muting and restored unconditionally on reveal, scene end, loading transitions, or toggling Modest Mode OFF (with automatic fallback to `AUDIO_MIXER_MUTE_FRAMES` if category table lookup fails or `audio_mute_mode == 2`).
 - **Transition Guard**: Appearance jobs are aborted and deferred with a settle cooldown during loading screens, faded black screens, character switches, and active cutscene skips (`CAnimScene` state `8`).
 - **Crash-Resilient Daemon**: The daemon checks process liveness via `sysctl` (`KERN_PROC_PID` with `KERN_PROC_PROC` fallback) and polls the live control block over timeout-bounded loopback `ps5debug-NG` reads instead of issuing raw `mdbg_copyout` calls against potentially exiting processes.
 

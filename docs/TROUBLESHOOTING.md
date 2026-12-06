@@ -9,7 +9,7 @@
 - ModestDresser binds `127.0.0.1:7449` as a singleton lock so duplicate instances cannot double-inject. If you want to restart the daemon with a newer build, stop the existing `ModestDresser.elf` process first.
 
 ## Screen stays dark after manually hiding a scene
-- Press **`L3 + D-pad Up`** at any time to immediately restore both video and audio.
+- Press **`R3 + D-pad Left`** at any time to immediately restore both video and audio.
 - Blackout also auto-clears when a loading screen begins or ~5 ticks after the tracked scene ends.
 
 ## Shorts and skirts are still visible

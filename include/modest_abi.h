@@ -24,9 +24,16 @@ typedef enum {
 /* Romance animation handling modes for ModestCtrl.romance_mode */
 typedef enum {
     ROMANCE_MODE_OFF    = 0u, /* Disabled */
-    ROMANCE_MODE_PROMPT = 1u, /* Alert on-screen; skip only when player presses L3 + Up */
+    ROMANCE_MODE_PROMPT = 1u, /* Alert on-screen; skip only when player presses R3 + Left */
     ROMANCE_MODE_AUTO   = 2u, /* Automatically skip detected romance animations */
 } ModestRomanceMode;
+
+/* Audio mute modes during screen hide / blackout (ModestCtrl.audio_mute_mode) */
+typedef enum {
+    AUDIO_MUTE_DIALOGUE      = 0u, /* Default: mute music, radio, SFX, vocalizations; keep dialogue */
+    AUDIO_MUTE_SCRIPTED_ONLY = 1u, /* Also mute ambient NPC speech; keep scripted story dialogue only */
+    AUDIO_MUTE_FULL          = 2u, /* Silence all PCM audio completely */
+} ModestAudioMuteMode;
 
 /* Strictness bitmask for ModestCtrl.strict */
 #define MODEST_STRICT_CROPS_TANKS  UINT32_C(1u << 0) /* Tank tops, cropped tops, mini dresses/skirts */
@@ -136,7 +143,7 @@ typedef struct {
     volatile uint32_t restored_ok;       /* 0x3e0: restored outfits counter */
     volatile uint32_t snap_count;        /* 0x3e4: active outfit snapshots held */
     volatile uint32_t abi_version;       /* 0x3e8: MODEST_ABI_VERSION */
-    volatile uint32_t reserved0;         /* 0x3ec */
+    volatile uint32_t audio_mute_mode;   /* 0x3ec: ModestAudioMuteMode (0=dialogue-only, 1=scripted, 2=full) */
     volatile uint32_t reserved1;         /* 0x3f0 */
     volatile uint32_t last_toast_id;     /* 0x3f4: ModestToastId */
     volatile uint32_t content_filter_en; /* 0x3f8: 1=enable mature scene/anim alerts in Modest Mode */
@@ -144,7 +151,7 @@ typedef struct {
     volatile uint32_t active_scene_handle; /* 0x400: handle of active flagged scene (0=none) */
     volatile uint32_t active_scene_flags;  /* 0x404: SCENE_FLAG_* bitmask */
     volatile uint32_t scenes_alerted;    /* 0x408: count of flagged mature scenes alerted */
-    volatile uint32_t scenes_skipped;    /* 0x40c: count of scenes skipped via L3+Up */
+    volatile uint32_t scenes_skipped;    /* 0x40c: count of scenes skipped via R3 + Left */
     volatile uint32_t blackouts_used;    /* 0x410: count of blackout+mute activations */
     volatile uint32_t anims_cleared;     /* 0x414: count of mature NPC animations cleared */
     volatile uint32_t romance_mode;      /* 0x418: ModestRomanceMode */
@@ -160,6 +167,7 @@ _Static_assert(offsetof(ModestCtrl, diag_items) == 0x080, "ModestCtrl.diag_items
 _Static_assert(offsetof(ModestCtrl, toggle_seq) == 0x3d8, "ModestCtrl.toggle_seq offset mismatch");
 _Static_assert(offsetof(ModestCtrl, pad_toggle_en) == 0x3dc, "ModestCtrl.pad_toggle_en offset mismatch");
 _Static_assert(offsetof(ModestCtrl, abi_version) == 0x3e8, "ModestCtrl.abi_version offset mismatch");
+_Static_assert(offsetof(ModestCtrl, audio_mute_mode) == 0x3ec, "ModestCtrl.audio_mute_mode offset mismatch");
 _Static_assert(offsetof(ModestCtrl, last_toast_id) == 0x3f4, "ModestCtrl.last_toast_id offset mismatch");
 _Static_assert(offsetof(ModestCtrl, romance_mode) == 0x418, "ModestCtrl.romance_mode offset mismatch");
 _Static_assert(sizeof(ModestCtrl) == 0x428, "ModestCtrl size mismatch");

@@ -30,6 +30,26 @@
 #define GAME_FADE_STOP             UINT64_C(0x00b9e960) /* void(void *mgr, uint32_t handle, uint32_t ms, uint32_t argb) */
 #define GAME_AUDIO_MIXER_PTR       UINT64_C(0x0ebbb860) /* *(uint8_t **) -> audMixerDevicePs5* */
 #define AUDIO_MIXER_MUTE_FRAMES    0x3d150u             /* int32_t auto-decaying PCM silence counter */
+#define GAME_AUDIO_CAT_MGR_COUNT   UINT64_C(0x0eb99770) /* uint32_t: audCategoryManager entry count (168) */
+#define GAME_AUDIO_CAT_MGR_TABLE   UINT64_C(0x0eb99778) /* *(AudCatMapEntry **) -> sorted {cat*, hash, pad} */
+#define AUDIO_CAT_DYN_VOL_OFF      0x70u                /* float: runtime category volume offset in dB */
+#define AUDIO_CAT_HASH_OFF         0xe0u                /* uint32_t: category JOAAT-32 name hash */
+#define AUDIO_CAT_PARENT_IDX_OFF   0x108u               /* int16_t: parent category index (-1 for BASE) */
+#define AUDIO_CAT_SELF_IDX_OFF     0x10au               /* int16_t: self category index */
+
+/* Verified audCategory JOAAT-32 hashes for selective dialogue-only muting */
+#define AUDCAT_BASE                UINT32_C(0x44e21c90)
+#define AUDCAT_SFX_SLIDER          UINT32_C(0xbad598c7)
+#define AUDCAT_MUSIC_SLIDER        UINT32_C(0xa4d158b0)
+#define AUDCAT_GAME_WORLD          UINT32_C(0x2729f75d)
+#define AUDCAT_SPEECH              UINT32_C(0x09bbf7c4)
+#define AUDCAT_SPEECH_AMBIENT      UINT32_C(0x18708016)
+#define AUDCAT_SPEECH_SCRIPTED     UINT32_C(0xb77a4e4d)
+#define AUDCAT_SPEECH_PAIN         UINT32_C(0x78764157)
+#define AUDCAT_SPEECH_BREATHING    UINT32_C(0x9f25258e)
+#define AUDCAT_SPEECH_VOCAL        UINT32_C(0x9018e4d0)
+#define AUDCAT_CUTSCENES           UINT32_C(0x7f01b626)
+#define AUDCAT_FRONTEND_MENU       UINT32_C(0xbf516eee)
 #define GAME_ANIMSCENE_MGR_PTR     UINT64_C(0x0c7c0290) /* *(uint8_t **) -> CAnimSceneManager* */
 #define GAME_ANIMSCENE_MGR_LOCK    UINT64_C(0x0b1b0918) /* sysReaderWriterLock protecting CAnimSceneManager */
 #define GAME_ANIMSCENE_LOCKS       UINT64_C(0x0b279100) /* striped sysReaderWriterLock[64], stride 0x28 */
@@ -52,6 +72,7 @@
 #define GAME_HUD_FEED_TICKER       UINT64_C(0x05712b80) /* void(void *mgr, const char *text) */
 
 /* ---- Engine pools and DualSense input buffer ---- */
+#define GAME_IS_LOADING_FLAG       UINT64_C(0x0b3ad5f0) /* uint32_t: 0 when world is loaded, non-zero during load */
 #define GAME_APPEARANCE_SLOTS      UINT64_C(0x0b506570)
 #define GAME_ENTITY_STATES         UINT64_C(0x0b4f6398)
 #define GAME_LOCAL_PED_POINTER     UINT64_C(0x0e0dbcb0)
