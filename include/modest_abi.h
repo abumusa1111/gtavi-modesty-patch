@@ -7,7 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#define MODEST_VERSION_STR         "1.0.1"
+#define MODEST_VERSION_STR         "1.0.2"
 #define MODEST_MAGIC               UINT32_C(0x4D4F4456) /* "MODV" */
 #define MODEST_ABI_VERSION         UINT32_C(1)
 

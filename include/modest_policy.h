@@ -157,3 +157,15 @@ ModestFastFwdAction modest_fastfwd_evaluate(uint32_t elapsed_ticks,
                                             float max_time_seen,
                                             bool rate_restored,
                                             uint32_t rate_restored_elapsed);
+
+/* Nearest-first NPC scan priority queue (fixed-size ascending sort by dist_sq) */
+typedef struct {
+    uint32_t pool_idx;
+    uint32_t pool_sv;
+    uint64_t cache_key;
+    uintptr_t ped;
+    float dist_sq;
+} ModestScanCand;
+
+void modest_nearest_insert(ModestScanCand *best, uint32_t *count, uint32_t max_n,
+                           const ModestScanCand *cand);

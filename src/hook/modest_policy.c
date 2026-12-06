@@ -527,3 +527,21 @@ ModestFastFwdAction modest_fastfwd_evaluate(uint32_t elapsed_ticks,
 
     return FASTFWD_CONTINUE;
 }
+
+void modest_nearest_insert(ModestScanCand *best, uint32_t *count, uint32_t max_n,
+                           const ModestScanCand *cand) {
+    if (!best || !count || !cand || max_n == 0u) return;
+    uint32_t n = *count;
+    if (n >= max_n && cand->dist_sq >= best[max_n - 1u].dist_sq) {
+        return;
+    }
+    uint32_t pos = n < max_n ? n : (max_n - 1u);
+    while (pos > 0u && cand->dist_sq < best[pos - 1u].dist_sq) {
+        best[pos] = best[pos - 1u];
+        pos--;
+    }
+    best[pos] = *cand;
+    if (n < max_n) {
+        *count = n + 1u;
+    }
+}

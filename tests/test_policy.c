@@ -438,6 +438,28 @@ static void test_fastfwd_loop_and_timeout_guard(void) {
     assert(modest_fastfwd_evaluate(180u, 1.0f, 1.0f, false, 0u) == FASTFWD_ABORT_BLACKOUT);
 }
 
+static void test_nearest_first_candidate_selection(void) {
+    ModestScanCand best[3];
+    uint32_t count = 0u;
+
+    const float dists[] = { 6400.0f, 400.0f, 2500.0f, 25.0f, 100.0f, 8100.0f, 9.0f };
+    for (uint32_t i = 0u; i < (uint32_t)(sizeof(dists) / sizeof(dists[0])); ++i) {
+        ModestScanCand c = {
+            .pool_idx = i,
+            .pool_sv = 0x100u + i,
+            .cache_key = i + 1u,
+            .ped = (uintptr_t)(0x1000u + i * 0x100u),
+            .dist_sq = dists[i],
+        };
+        modest_nearest_insert(best, &count, 3u, &c);
+    }
+
+    assert(count == 3u);
+    assert(best[0].pool_idx == 6u && best[0].dist_sq == 9.0f);
+    assert(best[1].pool_idx == 3u && best[1].dist_sq == 25.0f);
+    assert(best[2].pool_idx == 4u && best[2].dist_sq == 100.0f);
+}
+
 int main(void) {
     printf("Running ModestDresser C policy & ABI tests...\n");
     RUN_TEST(test_abi_layout);
@@ -451,6 +473,7 @@ int main(void) {
     RUN_TEST(test_dualsense_edge_detection);
     RUN_TEST(test_audio_dialogue_mute_filter);
     RUN_TEST(test_fastfwd_loop_and_timeout_guard);
+    RUN_TEST(test_nearest_first_candidate_selection);
     printf("All %d C tests passed.\n", g_tests_run);
     return 0;
 }

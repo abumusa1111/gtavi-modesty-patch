@@ -2,6 +2,11 @@
 
 All notable changes to ModestDresser are documented in this file.
 
+## [1.0.2] - 2026-12-06
+
+### Improved
+- **Nearest-first NPC dressing priority**: `MODEST_MODE_AUTO` now selects the closest uncached female NPCs across the ped pool before sweeping distant background pedestrians (`50–90 m`), dramatically cutting time-to-dress for nearby crowds in gyms, pools, beaches, and clubs.
+
 ## [1.0.1] - 2026-12-06
 
 ### Fixed

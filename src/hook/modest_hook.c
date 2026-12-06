@@ -103,7 +103,6 @@ static const CustomItem kLuciaOutfit2B[5] = {
 /* ---- Hook internal state ---- */
 static volatile int g_in_hook = 0;
 static uint64_t g_last_tsc = 0;
-static uint32_t g_scan_cursor = 0;
 static uint32_t g_pick_rr = 0;
 static uint32_t g_lucia_rr = 0;
 static uint32_t g_lucia_next_tick = 0;
@@ -1872,17 +1871,12 @@ void modest_tick(void) {
         ped_world_pos(local, lp);
         float max_d2 = (float)g_ctrl.radius_sq;
 
-        uint32_t checked_slots = 0u;
-        uint32_t inspected = 0u;
-        while (checked_slots < 48u && inspected < 3u) {
-            uint32_t i = g_scan_cursor % cap;
-            g_scan_cursor = (i + 1u) % cap;
-            checked_slots++;
-
+        /* Nearest-first sweep: always dress closest visible NPCs before distant background crowd */
+        ModestScanCand best[3];
+        uint32_t best_n = 0u;
+        for (uint32_t i = 0u; i < cap; ++i) {
             uint32_t sv = slots[i];
             if ((~sv & 0x1ffffu) != 0u) continue;
-            uint64_t key = ((uint64_t)sv << 16) | (uint64_t)i;
-            if (modest_cache_is_fresh(&g_cache, key, now_tick)) continue;
 
             uint8_t *ped = base + (uintptr_t)stride * i;
             if (ped == local) continue;
@@ -1905,10 +1899,26 @@ void modest_tick(void) {
             float pp[3];
             ped_world_pos(ped, pp);
             float dx = pp[0] - lp[0], dy = pp[1] - lp[1], dz = pp[2] - lp[2];
-            if (dx * dx + dy * dy + dz * dz > max_d2) continue;
+            float d2 = dx * dx + dy * dy + dz * dz;
+            if (d2 > max_d2) continue;
+            if (best_n >= 3u && d2 >= best[2].dist_sq) continue;
 
-            inspected++;
-            if (inspect_or_dress_ped((uintptr_t)ped, i, sv, true, key, true, false, now_tick)) {
+            uint64_t key = ((uint64_t)sv << 16) | (uint64_t)i;
+            if (modest_cache_is_fresh(&g_cache, key, now_tick)) continue;
+
+            ModestScanCand cand = {
+                .pool_idx = i,
+                .pool_sv = sv,
+                .cache_key = key,
+                .ped = (uintptr_t)ped,
+                .dist_sq = d2,
+            };
+            modest_nearest_insert(best, &best_n, 3u, &cand);
+        }
+
+        for (uint32_t k = 0u; k < best_n; ++k) {
+            if (inspect_or_dress_ped(best[k].ped, best[k].pool_idx, best[k].pool_sv,
+                                     true, best[k].cache_key, true, false, now_tick)) {
                 break;
             }
         }
