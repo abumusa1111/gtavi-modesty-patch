@@ -2,6 +2,11 @@
 
 All notable changes to ModestDresser are documented in this file.
 
+## [1.0.1] - 2026-12-06
+
+### Fixed
+- Prevent stuck black screen when fast-forwarding non-skippable looping or interactive romance `CAnimScene`s (e.g., `gameplay@loco@interaction@relationship@...`): reduced fast-forward rate from `25x` to `6x` so script exit windows are not overshot, added playback timeline wrap-around detection (`cur_time` at `CAnimScene + 0x460`) to restore `1.0x` immediately on loop, and added a hard ~6 s timeout that unconditionally restores video, audio, and `1.0x` playback rate.
+
 ## [1.0.0] - 2026-12-06
 
 ### Added

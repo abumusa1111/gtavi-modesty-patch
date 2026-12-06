@@ -419,6 +419,25 @@ static void test_audio_dialogue_mute_filter(void) {
     assert(!modest_audio_cat_should_mute(tree, n, 14u, AUDIO_MUTE_FULL));
 }
 
+static void test_fastfwd_loop_and_timeout_guard(void) {
+    /* Normal forward progression stays in fast-forward */
+    assert(modest_fastfwd_evaluate(0u, 0.0f, -1.0f, false, 0u) == FASTFWD_CONTINUE);
+    assert(modest_fastfwd_evaluate(30u, 4.5f, 4.0f, false, 0u) == FASTFWD_CONTINUE);
+
+    /* Looping timeline wrap (e.g. 8.6s -> 1.2s) immediately drops rate back to 1.0x */
+    assert(modest_fastfwd_evaluate(40u, 1.2f, 8.6f, false, 0u) == FASTFWD_RESTORE_RATE_1X);
+
+    /* Soft cap at 90 ticks (~3s) drops rate back to 1.0x even without a wrap */
+    assert(modest_fastfwd_evaluate(90u, 15.0f, 15.0f, false, 0u) == FASTFWD_RESTORE_RATE_1X);
+
+    /* Grace period after restoring 1.0x lets exit triggers fire before aborting blackout */
+    assert(modest_fastfwd_evaluate(120u, 2.0f, 8.6f, true, 90u) == FASTFWD_CONTINUE);
+    assert(modest_fastfwd_evaluate(150u, 3.0f, 8.6f, true, 90u) == FASTFWD_ABORT_BLACKOUT);
+
+    /* Hard ceiling at 180 ticks (~6s) unconditionally aborts blackout */
+    assert(modest_fastfwd_evaluate(180u, 1.0f, 1.0f, false, 0u) == FASTFWD_ABORT_BLACKOUT);
+}
+
 int main(void) {
     printf("Running ModestDresser C policy & ABI tests...\n");
     RUN_TEST(test_abi_layout);
@@ -431,6 +450,7 @@ int main(void) {
     RUN_TEST(test_snapshot_diff_merge_and_eviction);
     RUN_TEST(test_dualsense_edge_detection);
     RUN_TEST(test_audio_dialogue_mute_filter);
+    RUN_TEST(test_fastfwd_loop_and_timeout_guard);
     printf("All %d C tests passed.\n", g_tests_run);
     return 0;
 }

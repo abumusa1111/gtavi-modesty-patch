@@ -144,3 +144,16 @@ void modest_pad_poll_edges(const uint32_t cur_buttons[GAME_PAD_COUNT],
 /* Selective dialogue-only audio category filter */
 bool modest_audio_cat_should_mute(const AudioCatNode *nodes, uint32_t count,
                                   uint32_t node_pos, uint32_t mute_mode);
+
+/* Fast-forward blackout loop-wrap & timeout guard */
+typedef enum {
+    FASTFWD_CONTINUE        = 0u,
+    FASTFWD_RESTORE_RATE_1X = 1u, /* Loop wrap or soft cap: drop to 1.0x so script exit triggers fire */
+    FASTFWD_ABORT_BLACKOUT  = 2u, /* Hard timeout: unconditionally exit blackout & restore view/audio */
+} ModestFastFwdAction;
+
+ModestFastFwdAction modest_fastfwd_evaluate(uint32_t elapsed_ticks,
+                                            float cur_time,
+                                            float max_time_seen,
+                                            bool rate_restored,
+                                            uint32_t rate_restored_elapsed);

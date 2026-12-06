@@ -497,3 +497,33 @@ bool modest_audio_cat_should_mute(const AudioCatNode *nodes, uint32_t count,
 
     return false;
 }
+
+ModestFastFwdAction modest_fastfwd_evaluate(uint32_t elapsed_ticks,
+                                            float cur_time,
+                                            float max_time_seen,
+                                            bool rate_restored,
+                                            uint32_t rate_restored_elapsed) {
+    /* Hard ceiling (~6s at 30 Hz): never stay trapped in a blackout */
+    if (elapsed_ticks >= 180u) {
+        return FASTFWD_ABORT_BLACKOUT;
+    }
+
+    if (!rate_restored) {
+        /* Playback timeline wrapped backwards (looping AnimScene or overshot end trigger) */
+        if (cur_time >= 0.0f && max_time_seen > 0.5f && (cur_time + 0.25f) < max_time_seen) {
+            return FASTFWD_RESTORE_RATE_1X;
+        }
+        /* Soft cap (~3s at 6x = 18s of scene time): restore 1.0x so script exit windows fire cleanly */
+        if (elapsed_ticks >= 90u) {
+            return FASTFWD_RESTORE_RATE_1X;
+        }
+        return FASTFWD_CONTINUE;
+    }
+
+    /* After restoring 1.0x, allow ~2s for the scene's normal exit trigger before aborting blackout */
+    if (elapsed_ticks >= rate_restored_elapsed && (elapsed_ticks - rate_restored_elapsed) >= 60u) {
+        return FASTFWD_ABORT_BLACKOUT;
+    }
+
+    return FASTFWD_CONTINUE;
+}

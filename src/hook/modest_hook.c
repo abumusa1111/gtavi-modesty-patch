@@ -1020,7 +1020,10 @@ static uint32_t g_blackout_scene_handle = 0;
 static uint32_t g_blackout_miss_ticks = 0;
 static uint32_t g_fastfwd_scene_handle = 0;
 static uint32_t g_fastfwd_start_tick = 0;
-static uint32_t g_fastfwd_nudged = 0;
+static uint32_t g_fastfwd_rate_restored = 0;
+static uint32_t g_fastfwd_rate_restored_tick = 0;
+static float g_fastfwd_max_time = -1.0f;
+static float g_scan_bo_scene_time = -1.0f;
 static uint32_t g_alerted_scene_handle = 0;
 static uint32_t g_alerted_rom_handle = 0;
 static uint32_t g_last_skip_handle = 0;
@@ -1163,7 +1166,9 @@ static void blackout_stop(void) {
     if (g_fastfwd_scene_handle != 0u) {
         animscene_set_rate(g_fastfwd_scene_handle, 1.0f);
         g_fastfwd_scene_handle = 0u;
-        g_fastfwd_nudged = 0u;
+        g_fastfwd_rate_restored = 0u;
+        g_fastfwd_rate_restored_tick = 0u;
+        g_fastfwd_max_time = -1.0f;
     }
     if (g_blackout_fade_handle != 0u) {
         uintptr_t fmgr = *(const uintptr_t *)(uintptr_t)GAME_FADE_MGR_PTR;
@@ -1275,10 +1280,12 @@ static void skip_romance_now(uint32_t now_tick, uint32_t rom_handle, bool rom_sk
             animscene_trigger_skip(rom_handle);
         } else {
             blackout_start(rom_handle);
-            animscene_set_rate(rom_handle, 25.0f);
+            animscene_set_rate(rom_handle, 6.0f);
             g_fastfwd_scene_handle = rom_handle;
             g_fastfwd_start_tick = now_tick;
-            g_fastfwd_nudged = 0u;
+            g_fastfwd_rate_restored = 0u;
+            g_fastfwd_rate_restored_tick = 0u;
+            g_fastfwd_max_time = -1.0f;
         }
     }
     if (rom_clip_active) {
@@ -1301,6 +1308,7 @@ static void scan_active_content(bool *out_blackout_scene_alive) {
     g_scan_any_skip_handle = 0u;
     g_scan_skipping_cutscene = 0u;
     g_scan_anim_ped_n = 0u;
+    g_scan_bo_scene_time = -1.0f;
     bool bo_alive = false;
 
     uint8_t *local = *(uint8_t **)(uintptr_t)GAME_LOCAL_PED_POINTER;
@@ -1368,6 +1376,7 @@ static void scan_active_content(bool *out_blackout_scene_alive) {
         uint32_t shash = 0u;
         bool skippable = false;
         uintptr_t sped = 0u;
+        float sc_time = -1.0f;
         if (active_playing) {
             shash = *(const uint32_t *)(sc + 0x5c);
             uint8_t *meta = *(uint8_t **)(sc + 0x08);
@@ -1376,13 +1385,19 @@ static void scan_active_content(bool *out_blackout_scene_alive) {
                         (*(const uint64_t *)meta == VTABLE_ANIMSCENE_META) &&
                         ((*(const uint8_t *)(meta + 0x158) & 4u) != 0u);
             sped = *(const uintptr_t *)(sc + 0x7d8);
+            if (g_blackout_scene_handle != 0u && shandle == g_blackout_scene_handle) {
+                sc_time = *(const float *)(sc + ANIMSCENE_CUR_TIME_OFF);
+            }
         }
         rw_unlock(slock);
 
         if (!active_playing) continue;
         if (st == 8) g_scan_skipping_cutscene = 1u;
 
-        if (g_blackout_scene_handle != 0u && shandle == g_blackout_scene_handle) bo_alive = true;
+        if (g_blackout_scene_handle != 0u && shandle == g_blackout_scene_handle) {
+            bo_alive = true;
+            g_scan_bo_scene_time = sc_time;
+        }
         if (skippable && g_scan_any_skip_handle == 0u) g_scan_any_skip_handle = shandle;
 
         if (g_scan_flagged_handle == 0u &&
@@ -1502,10 +1517,29 @@ static void step_content_monitor(uint32_t now_tick, bool action_up_edge, bool is
         if (g_blackout_active && g_blackout_scene_handle != 0u) {
             if (bo_scene_alive) {
                 g_blackout_miss_ticks = 0u;
-                if (g_fastfwd_scene_handle != 0u && !g_fastfwd_nudged &&
-                    (int32_t)(now_tick - g_fastfwd_start_tick) >= 90) {
-                    g_fastfwd_nudged = 1u;
-                    clear_jason_lucia_tasks();
+                if (g_fastfwd_scene_handle != 0u) {
+                    uint32_t elapsed = now_tick - g_fastfwd_start_tick;
+                    uint32_t rr_elapsed = g_fastfwd_rate_restored
+                                              ? (g_fastfwd_rate_restored_tick - g_fastfwd_start_tick)
+                                              : 0u;
+                    ModestFastFwdAction act = modest_fastfwd_evaluate(
+                        elapsed, g_scan_bo_scene_time, g_fastfwd_max_time,
+                        g_fastfwd_rate_restored != 0u, rr_elapsed);
+                    if (g_scan_bo_scene_time > g_fastfwd_max_time) {
+                        g_fastfwd_max_time = g_scan_bo_scene_time;
+                    }
+                    if (act == FASTFWD_RESTORE_RATE_1X) {
+                        animscene_set_rate(g_fastfwd_scene_handle, 1.0f);
+                        clear_jason_lucia_tasks();
+                        g_fastfwd_rate_restored = 1u;
+                        g_fastfwd_rate_restored_tick = now_tick;
+                    } else if (act == FASTFWD_ABORT_BLACKOUT) {
+                        g_rom_auto_skip_handle = g_fastfwd_scene_handle;
+                        g_alerted_rom_handle = g_fastfwd_scene_handle;
+                        blackout_stop();
+                        hud_feed("Modest Mode: View & audio restored", TOAST_VIEW_RESTORED);
+                        g_ctrl.toggle_seq++;
+                    }
                 }
             } else if (++g_blackout_miss_ticks >= 5u) {
                 bool was_fastfwd = (g_fastfwd_scene_handle != 0u);

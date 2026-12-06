@@ -60,6 +60,7 @@
 #define VTABLE_ANIMSCENE_META      UINT64_C(0x0a319800)
 #define NATIVE_ANIMSCENE_SKIP      UINT64_C(0x06f07eb0) /* TRIGGER_ANIM_SCENE_SKIP(handle) */
 #define GAME_ANIMSCENE_SET_RATE    UINT64_C(0x03ae4d30) /* void(const AnimSceneHandleBox *box, float rate) */
+#define ANIMSCENE_CUR_TIME_OFF     0x460u               /* float: CAnimScene current playback time (seconds) */
 #define GAME_SCRIPT_LOCK_OBJ       UINT64_C(0x0eab6f10) /* RAGE script entity/task mutex */
 #define GAME_SCRIPT_LOCK           UINT64_C(0x00401050) /* void(uintptr_t lock) */
 #define GAME_SCRIPT_UNLOCK         UINT64_C(0x00401000) /* void(uintptr_t lock) */

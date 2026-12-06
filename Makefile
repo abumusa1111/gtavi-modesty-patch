@@ -1,6 +1,6 @@
 # ModestDresser build, test, audit, and release Makefile
 
-VERSION := 1.0.0
+VERSION := 1.0.1
 BUILD_DIR := build
 DIST_DIR := dist
 
